@@ -15,6 +15,8 @@ For the 12 days of Christmas (Dec 25, 2026 to Jan 5, 2027) I am adding one a day
 | 1 | Dec 25 | [reread-gate](skills/reread-gate/) | After Claude Code compacts a chat, blocks other tool calls until it has reread the real one. |
 | 2 to 12 | Dec 26 to Jan 5 | Coming | One a day. |
 
+[Try eight agent workflows](WORKFLOWS.md) for choosing an approach, testing it and checking what actually shipped. Each comes with a sample task.
+
 ## Install one
 
 Each folder in [`skills/`](skills/) stands alone. For a `SKILL.md` skill, copy its folder into your agent's skills folder (Claude Code: `~/.claude/skills/`, Codex: `~/.agents/skills/`). Read it first; a skill is instructions your agent will follow. reread-gate is a plugin:

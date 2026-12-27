@@ -1,7 +1,16 @@
 #!/bin/sh
 # Check every skill's shape, then run whatever Python tests exist. CI runs the same two steps.
 cd "$(dirname "$0")/.." || exit 1
-"${PYTHON:-python3}" scripts/check_skills.py || exit 1
+PYTHON=${PYTHON:-python3}
+case $PYTHON in
+  */*)
+    case $PYTHON in
+      /*) ;;
+      *) PYTHON="$PWD/$PYTHON" ;;
+    esac
+    ;;
+esac
+"$PYTHON" scripts/check_skills.py || exit 1
 for folder in scripts skills/*; do
   [ -d "$folder/tests" ] || continue
   # unittest only descends into packages. Reject missing markers before
@@ -25,5 +34,5 @@ for folder in scripts skills/*; do
   ) || exit 1
   [ -n "$test_files" ] || continue
   echo "== $folder"
-  (cd "$folder" && PYTHONDONTWRITEBYTECODE=1 "${PYTHON:-python3}" -m unittest discover -s tests -t .) || exit 1
+  (cd "$folder" && PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -m unittest discover -s tests -t .) || exit 1
 done

@@ -1,6 +1,7 @@
 """Exercise the real shell runner against a disposable synthetic skill tree."""
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -217,3 +218,129 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
         self.assertIn("== skills/linked-package", passed.stdout)
         self.assertIn("Ran 1 test", passed.stderr)
+
+    def _fake_python(self, directory, log):
+        directory.mkdir(parents=True, exist_ok=True)
+        fake = directory / "python"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\n" "$PWD" >> {shlex.quote(str(log))}\n'
+            f'exec {shlex.quote(sys.executable)} "$@"\n',
+            encoding="utf-8",
+        )
+        fake.chmod(0o700)
+        return fake
+
+    def test_relative_python_path_with_space_resolves_for_all_suites(self):
+        log = self.root / "python.log"
+        self._fake_python(self.root / "my venv" / "bin", log)
+
+        scripts_tests = self.root / "scripts" / "tests"
+        scripts_tests.mkdir()
+        (scripts_tests / "__init__.py").touch()
+        (scripts_tests / "test_ok.py").write_text(
+            "import unittest\nclass S(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.assertTrue(True)\n",
+            encoding="utf-8",
+        )
+        skill = self.skill("demo")
+        tests = skill / "tests"
+        tests.mkdir()
+        (tests / "__init__.py").touch()
+        (tests / "test_ok.py").write_text(
+            "import unittest\nclass S(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.assertTrue(True)\n",
+            encoding="utf-8",
+        )
+
+        env = {
+            "PATH": os.environ["PATH"], "HOME": str(self.root),
+            "PYTHON": "./my venv/bin/python", "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        result = subprocess.run(
+            ["sh", "scripts/test.sh"], cwd=self.root,
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("== scripts", result.stdout)
+        self.assertIn("== skills/demo", result.stdout)
+        self.assertEqual(
+            log.read_text(encoding="utf-8").strip().splitlines(),
+            [str(self.root), str(self.root / "scripts"), str(self.root / "skills" / "demo")],
+        )
+
+        (tests / "test_ok.py").write_text(
+            "import unittest\nclass S(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.fail('boom')\n",
+            encoding="utf-8",
+        )
+        failed = subprocess.run(
+            ["sh", "scripts/test.sh"], cwd=self.root,
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        self.assertIn("boom", failed.stderr)
+
+    def test_absolute_python_path_is_used_across_directories(self):
+        log = self.root / "python.log"
+        fake = self._fake_python(self.root / "abs-venv" / "bin", log)
+
+        skill = self.skill("demo")
+        tests = skill / "tests"
+        tests.mkdir()
+        (tests / "__init__.py").touch()
+        (tests / "test_ok.py").write_text(
+            "import unittest\nclass S(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.assertTrue(True)\n",
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            ["sh", "scripts/test.sh"], cwd=self.root,
+            env={
+                "PATH": os.environ["PATH"], "HOME": str(self.root),
+                "PYTHON": str(fake), "PYTHONDONTWRITEBYTECODE": "1",
+            }, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            log.read_text(encoding="utf-8").strip().splitlines(),
+            [str(self.root), str(self.root / "skills" / "demo")],
+        )
+
+    def test_default_python_command_uses_path(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        log = self.root / "python.log"
+        fake = bin_dir / "python3"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$PWD" >> {shlex.quote(str(log))}\n'
+            f'exec {shlex.quote(sys.executable)} "$@"\n',
+            encoding="utf-8",
+        )
+        fake.chmod(0o700)
+
+        skill = self.skill("demo")
+        tests = skill / "tests"
+        tests.mkdir()
+        (tests / "__init__.py").touch()
+        (tests / "test_ok.py").write_text(
+            "import unittest\nclass S(unittest.TestCase):\n"
+            "    def test_ok(self):\n        self.assertTrue(True)\n",
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            ["sh", "scripts/test.sh"], cwd=self.root,
+            env={
+                "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+                "HOME": str(self.root),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            log.read_text(encoding="utf-8").strip().splitlines(),
+            [str(self.root), str(self.root / "skills" / "demo")],
+        )
